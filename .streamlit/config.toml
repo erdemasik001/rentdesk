@@ -1,0 +1,20 @@
+# Renkler Figma tasarımından alındı
+[theme]
+base = "light"
+primaryColor = "#0B0B0B"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDEEEF"
+textColor = "#0B0B0B"
+borderColor = "#E3E5E6"
+font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+baseRadius = "18px"
+buttonRadius = "full"
+showWidgetBorder = false
+dataframeBorderColor = "#EDEEEF"
+dataframeHeaderBackgroundColor = "#E5F1F1"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
