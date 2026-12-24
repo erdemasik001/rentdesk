@@ -167,7 +167,10 @@ CREATE TABLE sozlesme (
     baslangic   DATE          NOT NULL,
     bitis       DATE          NOT NULL,
     aylik_kira  NUMERIC(10,2) NOT NULL CHECK (aylik_kira > 0),
-    CHECK (bitis > baslangic)
+    CHECK (bitis > baslangic),
+    -- Aynı dairenin tarihleri çakışan iki sözleşmesi olamaz (iki kiracı aynı anda denese bile)
+    CONSTRAINT sozlesme_cakisma_yok
+        EXCLUDE USING gist (daire_id WITH =, daterange(baslangic, bitis, '[]') WITH &&)
 );
 ```
 
@@ -226,6 +229,25 @@ AYRINTI:  Failing row contains (1, 1, 1, 5, 2+1, 95, 0.00).
 
 Arayüz bu hatayı yakalar ve kullanıcıya anlaşılır bir mesaj gösterir.
 
+**Çakışma kısıtı:** Aynı dairenin tarihleri çakışan iki sözleşmesi olamaz. Arayüzdeki sorgu dairenin boş olduğunu zaten denetler. Bu kısıt, iki kiracı aynı daireyi aynı anda kiralamaya çalıştığında da kuralı veritabanında garanti eder.
+
+```sql
+-- sozlesme tablosu, schema.sql:56
+CONSTRAINT sozlesme_cakisma_yok
+    EXCLUDE USING gist (daire_id WITH =, daterange(baslangic, bitis, '[]') WITH &&)
+```
+
+1 numaralı dairede 1001 numaralı sözleşme sürerken 1002 aynı daireye taşınmak istenirse:
+
+```sql
+UPDATE sozlesme SET daire_id = 1 WHERE sozlesme_no = 1002;
+```
+
+```text
+ERROR:  conflicting key value violates exclusion constraint "sozlesme_cakisma_yok"
+AYRINTI:  Key (daire_id, daterange(baslangic, bitis, '[]'::text))=(1, [2026-07-09,2027-07-10)) conflicts with existing key (daire_id, daterange(baslangic, bitis, '[]'::text))=(1, [2026-04-14,2027-04-15)).
+```
+
 > **[EKRAN GÖRÜNTÜSÜ 7]** Dairelerim ekranı, Daire sil: sözleşmesi olan daire silinmeye çalışılınca çıkan mesaj.
 
 ### Madde 4: Arayüzden insert, update ve delete
@@ -233,14 +255,14 @@ Arayüz bu hatayı yakalar ve kullanıcıya anlaşılır bir mesaj gösterir.
 **Ekran:** Ev sahibi, Dairelerim. Her sorguda `sahip_id` oturumdan geldiği için ev sahibi yalnızca kendi dairelerini değiştirebilir.
 
 ```sql
--- Daire ekle (app.py:311)
+-- Daire ekle (app.py:313)
 INSERT INTO daire (bina_id, sahip_id, daire_no, oda_tipi, metrekare, kira_bedeli)
 VALUES (%s, %s, %s, %s, %s, %s)
 
--- Kira güncelle (app.py:260)
+-- Kira güncelle (app.py:262)
 UPDATE daire SET kira_bedeli = %s WHERE id = %s AND sahip_id = %s
 
--- Daire sil (app.py:268)
+-- Daire sil (app.py:270)
 DELETE FROM daire WHERE id = %s AND sahip_id = %s
 ```
 
@@ -261,7 +283,7 @@ DELETE 1
 **Ekran:** Ev sahibi, Kiracı ödeme geçmişi. Yazılan kiracı adına göre ödeme planını listeler. Türkçe collation (`tr-x-icu`) sayesinde "ışık" yazıldığında "Işık" da bulunur.
 
 ```sql
--- app.py:337
+-- app.py:339
 SELECT k.ad_soyad AS kiraci, b.ad AS bina, d.daire_no,
        o.son_odeme_tarihi, o.odeme_tarihi, o.tutar
 FROM odeme o
@@ -319,7 +341,7 @@ WHERE s.bitis >= CURRENT_DATE;
 Arayüzden çağrılan sorgu:
 
 ```sql
--- app.py:320
+-- app.py:322
 SELECT sozlesme_no, kiraci, bina, ilce, daire_no, baslangic, bitis, aylik_kira, kalan_gun
 FROM v_aktif_sozlesmeler
 WHERE sahip_id = %s
@@ -343,7 +365,7 @@ ORDER BY kalan_gun
 **Ekran:** Kiracı, Daire ara. Daireler fiyat aralığına göre arandığı için `kira_bedeli` sütununa index oluşturuldu. Arama `daire_ara` fonksiyonu üzerinden çalışır (kodu Madde 11'de).
 
 ```sql
--- schema.sql:74
+-- schema.sql:79
 CREATE INDEX idx_daire_kira_bedeli ON daire (kira_bedeli);
 ```
 
@@ -386,10 +408,10 @@ SELECT * FROM daire_ara(NULL, 20000, 25000);
 **Ekran:** Kiracı, Boş daireler ve sözleşme. Sözleşme numarası 1001'den başlar ve insert sırasında otomatik atanır.
 
 ```sql
--- schema.sql:43
+-- schema.sql:45
 CREATE SEQUENCE sozlesme_no_seq START WITH 1001;
 
--- sozlesme tablosu, schema.sql:46
+-- sozlesme tablosu, schema.sql:48
 sozlesme_no INTEGER       PRIMARY KEY DEFAULT nextval('sozlesme_no_seq'),
 ```
 
@@ -400,7 +422,7 @@ Arayüzdeki insert sorgusunda `sozlesme_no` yazılmaz, değeri sequence verir (s
 **Ekran:** Kiracı, Boş daireler ve sözleşme. Tüm dairelerden aktif sözleşmesi olanlar çıkarılır, kalanlar boş dairelerdir.
 
 ```sql
--- app.py:435
+-- app.py:437
 SELECT d.id, b.ad AS bina, d.daire_no, d.oda_tipi, d.metrekare, d.kira_bedeli
 FROM (SELECT id FROM daire
       EXCEPT
@@ -431,7 +453,7 @@ Kadıköy için ilk 5 satır:
 **Ekran:** Kiracı, İlçe kira analizi. Ortalama kirası girilen tutarı aşan ilçeleri listeler.
 
 ```sql
--- app.py:538
+-- app.py:540
 SELECT b.ilce, COUNT(*) AS daire_sayisi, ROUND(AVG(d.kira_bedeli), 2) AS ortalama_kira
 FROM daire d
 JOIN bina b ON b.id = d.bina_id
@@ -484,7 +506,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 ```
 
-Arayüzdeki çağrı: `SELECT * FROM daire_ara(%s, %s, %s)` (app.py:414)
+Arayüzdeki çağrı: `SELECT * FROM daire_ara(%s, %s, %s)` (app.py:416)
 
 ```sql
 SELECT * FROM daire_ara('Kadıköy', 44000, 44500) LIMIT 5;
@@ -522,7 +544,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 ```
 
-Arayüzdeki çağrı: `SELECT * FROM ev_sahibi_gelir(%s, %s, %s)` (app.py:366)
+Arayüzdeki çağrı: `SELECT * FROM ev_sahibi_gelir(%s, %s, %s)` (app.py:368)
 
 ```sql
 SELECT * FROM ev_sahibi_gelir(1, CURRENT_DATE - 180, CURRENT_DATE);
@@ -594,7 +616,7 @@ END;
 $$;
 ```
 
-Arayüzdeki çağrı: `SELECT * FROM gecikenleri_uyar(%s, %s)` (app.py:391)
+Arayüzdeki çağrı: `SELECT * FROM gecikenleri_uyar(%s, %s)` (app.py:393)
 
 ```sql
 SELECT * FROM gecikenleri_uyar(1, 1);
@@ -651,7 +673,7 @@ FOR EACH ROW EXECUTE FUNCTION trg_odeme_plani_olustur();
 Trigger'ı çalıştıran arayüz sorgusu:
 
 ```sql
--- app.py:472
+-- app.py:474
 INSERT INTO sozlesme (daire_id, kiraci_id, baslangic, bitis, aylik_kira)
 SELECT d.id, %(kiraci_id)s, %(baslangic)s::date,
        (%(baslangic)s::date + %(sure_ay)s * INTERVAL '1 month')::date, d.kira_bedeli
@@ -709,7 +731,7 @@ EXECUTE FUNCTION trg_odeme_gecikme_kontrol();
 Trigger'ı çalıştıran arayüz sorgusu:
 
 ```sql
--- app.py:520
+-- app.py:522
 UPDATE odeme o
 SET odeme_tarihi = %(tarih)s
 FROM sozlesme s

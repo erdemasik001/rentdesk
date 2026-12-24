@@ -7,6 +7,8 @@ DROP SEQUENCE IF EXISTS sozlesme_no_seq;
 
 -- Şifreleri crypt() ile hash'lemek için
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- sozlesme tablosundaki EXCLUDE kısıtında daire_id için = kullanabilmek için
+CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 -- Madde 1: 6 tablo
 -- Madde 2: her tabloda PRIMARY KEY, ilişkilerde REFERENCES (foreign key)
@@ -49,7 +51,10 @@ CREATE TABLE sozlesme (
     baslangic   DATE          NOT NULL,
     bitis       DATE          NOT NULL,
     aylik_kira  NUMERIC(10,2) NOT NULL CHECK (aylik_kira > 0),
-    CHECK (bitis > baslangic)
+    CHECK (bitis > baslangic),
+    -- Aynı dairenin tarihleri çakışan iki sözleşmesi olamaz (iki kiracı aynı anda denese bile)
+    CONSTRAINT sozlesme_cakisma_yok
+        EXCLUDE USING gist (daire_id WITH =, daterange(baslangic, bitis, '[]') WITH &&)
 );
 
 -- odeme_tarihi NULL ise ödeme henüz yapılmamıştır

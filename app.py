@@ -137,6 +137,8 @@ def kaydet(sql, parametreler, basari, etkisiz="İşlem yapılamadı."):
             mesaj_ekle("trigger", metin)
     except psycopg.errors.RestrictViolation:  # Madde 3: silme kısıtı
         mesaj_ekle("hata", "Bu daire silinemez: daireye ait sözleşme kaydı var.")
+    except psycopg.errors.ExclusionViolation:  # iki kiracı aynı daireyi aynı anda kiralarsa
+        mesaj_ekle("hata", "Sözleşme yapılamadı: daire artık boş değil.")
     except psycopg.errors.UniqueViolation:
         mesaj_ekle("hata", "Bu binada aynı numaralı bir daire zaten kayıtlı.")
     except psycopg.errors.CheckViolation:  # Madde 3: sayı kısıtı
