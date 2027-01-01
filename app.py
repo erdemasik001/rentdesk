@@ -135,12 +135,16 @@ def kaydet(sql, parametreler, basari, etkisiz="İşlem yapılamadı."):
             mesaj_ekle("hata", etkisiz)
         for metin in noticelar:  # Madde 12: trigger'dan gelen NOTICE
             mesaj_ekle("trigger", metin)
-    except psycopg.errors.RestrictViolation:  # Madde 3: silme kısıtı
+    # Madde 3: silme kısıtı. PostgreSQL 18 RestrictViolation, önceki sürümler ForeignKeyViolation verir
+    except (psycopg.errors.RestrictViolation, psycopg.errors.ForeignKeyViolation):
         mesaj_ekle("hata", "Bu daire silinemez: daireye ait sözleşme kaydı var.")
-    except psycopg.errors.ExclusionViolation:  # iki kiracı aynı daireyi aynı anda kiralarsa
+    except (psycopg.errors.ExclusionViolation, psycopg.errors.DeadlockDetected):  # aynı daire aynı anda kiralanırsa
         mesaj_ekle("hata", "Sözleşme yapılamadı: daire artık boş değil.")
-    except psycopg.errors.UniqueViolation:
-        mesaj_ekle("hata", "Bu binada aynı numaralı bir daire zaten kayıtlı.")
+    except psycopg.errors.UniqueViolation as hata:
+        if hata.diag.constraint_name == "bina_tekrar_yok":
+            mesaj_ekle("hata", "Bu bina zaten kayıtlı: \"Kayıtlı bina\" seçeneğinden seçin.")
+        else:
+            mesaj_ekle("hata", "Bu binada aynı numaralı bir daire zaten kayıtlı.")
     except psycopg.errors.CheckViolation:  # Madde 3: sayı kısıtı
         mesaj_ekle("hata", "Girilen değerler geçersiz: tutarlar ve sayılar sıfırdan büyük olmalı.")
     st.rerun()
@@ -511,24 +515,23 @@ def odemelerim(kiraci_id):
                  for o in odemeler if o["odeme_tarihi"] is None}
     if odenmemis:
         with st.form("odeme"):
-            sol, sag = st.columns([2, 1])
-            odeme_id = secim_kutusu(sol, "Ödenecek kira", odenmemis)
-            odeme_tarihi = sag.date_input("Ödeme tarihi", date.today(), max_value=date.today(), format="DD.MM.YYYY")
+            odeme_id = secim_kutusu(st, "Ödenecek kira", odenmemis)
+            st.caption("Ödeme bugünün tarihiyle kaydedilir.")
             gonderildi = st.form_submit_button("Ödemeyi yap", type="primary")
         if gonderildi and not odeme_id:
             form_hatasi("Lütfen ödenecek kirayı seçin.")
         elif gonderildi:
             # Madde 12b: odeme_tarihi güncellenince gecikmeyi kontrol eden trigger çalışır
+            # Tarihi kiracı seçmez, veritabanı verir; geç ödeme eski tarihle gizlenemez
             kaydet("""
                 UPDATE odeme o
-                SET odeme_tarihi = %(tarih)s
+                SET odeme_tarihi = CURRENT_DATE
                 FROM sozlesme s
                 WHERE s.sozlesme_no = o.sozlesme_no
                   AND o.id = %(odeme_id)s
                   AND s.kiraci_id = %(kiraci_id)s
                   AND o.odeme_tarihi IS NULL
-                  AND %(tarih)s <= CURRENT_DATE
-            """, {"tarih": odeme_tarihi, "odeme_id": odeme_id, "kiraci_id": kiraci_id}, "Ödeme kaydedildi.")
+            """, {"odeme_id": odeme_id, "kiraci_id": kiraci_id}, "Ödeme kaydedildi.")
     tablo(odemeler, "Ödeme kaydınız yok.")
 
 

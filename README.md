@@ -4,7 +4,7 @@ Kiralık daire ve kiracı yönetim sistemi. PostgreSQL + Python + Streamlit + ps
 
 ## Kurulum
 
-PostgreSQL çalışıyor olmalı. Komutlar proje klasöründe çalıştırılır.
+PostgreSQL 14 veya üstü çalışıyor olmalı. Komutlar proje klasöründe çalıştırılır.
 
 ```bash
 createdb rentdesk
@@ -47,3 +47,4 @@ psql -d rentdesk -f seed.sql
 | `stil.css` | Görünüm, animasyonlar ve gömülü çizimler |
 | `.streamlit/config.toml` | Renk ve yazı tipi teması |
 | `rapor.md`, `rapor.pdf` | Proje raporu |
+| `ekran_goruntuleri/` | Rapordaki ekran görüntüleri |

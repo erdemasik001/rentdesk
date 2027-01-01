@@ -2,7 +2,11 @@
 
 BLM3041 Veritabanı Lab Projesi
 
-**Ad Soyad:** ........................  **Öğrenci No:** ........................
+| Grup üyesi | Öğrenci no |
+|---|---|
+| Erdem Aşık | 23011092 |
+| Emir Utku Özgen | 23011032 |
+| Zehranur Kaya | 23011107 |
 
 ## 1. Proje özeti
 
@@ -56,6 +60,7 @@ erDiagram
         varchar oda_tipi
         integer metrekare
         numeric kira_bedeli "index"
+        varchar sahip_rol FK "hep ev_sahibi"
     }
     sozlesme {
         integer sozlesme_no PK "sequence"
@@ -64,6 +69,7 @@ erDiagram
         date baslangic
         date bitis
         numeric aylik_kira
+        varchar kiraci_rol FK "hep kiraci"
     }
     odeme {
         integer id PK
@@ -83,7 +89,8 @@ erDiagram
 
 **Tasarım kararları**
 
-- `kullanici` tablosu iki rolü birlikte tutar. Bir daireye `sahip_id`, bir sözleşmeye `kiraci_id` ile bağlanır.
+- `kullanici` tablosu iki rolü birlikte tutar. Bir daireye `sahip_id`, bir sözleşmeye `kiraci_id` ile bağlanır. Bağlantı rolü de denetler (bkz. Madde 13).
+- Aynı ad, ilçe ve adresle ikinci bir bina kaydedilemez (`bina_tekrar_yok`).
 - Dairenin dolu veya boş olduğu kolonda saklanmaz, sözleşmenin bitiş tarihinden hesaplanır. Böylece iki bilgi birbiriyle çelişemez.
 - `sozlesme.aylik_kira` ayrıca tutulur. Daire kirası sonradan değişse de yapılmış sözleşmenin kirası değişmez.
 - Bir ödemenin en fazla bir uyarısı olur (`odeme_id` UNIQUE).
@@ -104,19 +111,31 @@ Kayıt sayıları:
 (6 satır)
 ```
 
-Tablo görüntüleri için pgAdmin veya `psql` kullanılabilir:
+Tabloların ilk 10 kaydı (`psql` çıktısı):
 
-> **[EKRAN GÖRÜNTÜSÜ 1]** `kullanici` tablosu: `SELECT * FROM kullanici ORDER BY id LIMIT 10;`
+![Ekran görüntüsü 1: kullanici tablosu: SELECT * FROM kullanici ORDER BY id LIMIT 10;](ekran_goruntuleri/01.png)
 
-> **[EKRAN GÖRÜNTÜSÜ 2]** `bina` tablosu: `SELECT * FROM bina ORDER BY id LIMIT 10;`
+*Ekran görüntüsü 1:* `kullanici` tablosu: `SELECT * FROM kullanici ORDER BY id LIMIT 10;`
 
-> **[EKRAN GÖRÜNTÜSÜ 3]** `daire` tablosu: `SELECT * FROM daire ORDER BY id LIMIT 10;`
+![Ekran görüntüsü 2: bina tablosu: SELECT * FROM bina ORDER BY id LIMIT 10;](ekran_goruntuleri/02.png)
 
-> **[EKRAN GÖRÜNTÜSÜ 4]** `sozlesme` tablosu: `SELECT * FROM sozlesme ORDER BY sozlesme_no LIMIT 10;`
+*Ekran görüntüsü 2:* `bina` tablosu: `SELECT * FROM bina ORDER BY id LIMIT 10;`
 
-> **[EKRAN GÖRÜNTÜSÜ 5]** `odeme` tablosu: `SELECT * FROM odeme ORDER BY id LIMIT 10;`
+![Ekran görüntüsü 3: daire tablosu: SELECT * FROM daire ORDER BY id LIMIT 10;](ekran_goruntuleri/03.png)
 
-> **[EKRAN GÖRÜNTÜSÜ 6]** `uyari` tablosu: `SELECT * FROM uyari ORDER BY id LIMIT 10;`
+*Ekran görüntüsü 3:* `daire` tablosu: `SELECT * FROM daire ORDER BY id LIMIT 10;`
+
+![Ekran görüntüsü 4: sozlesme tablosu: SELECT * FROM sozlesme ORDER BY sozlesme_no LIMIT 10;](ekran_goruntuleri/04.png)
+
+*Ekran görüntüsü 4:* `sozlesme` tablosu: `SELECT * FROM sozlesme ORDER BY sozlesme_no LIMIT 10;`
+
+![Ekran görüntüsü 5: odeme tablosu: SELECT * FROM odeme ORDER BY id LIMIT 10;](ekran_goruntuleri/05.png)
+
+*Ekran görüntüsü 5:* `odeme` tablosu: `SELECT * FROM odeme ORDER BY id LIMIT 10;`
+
+![Ekran görüntüsü 6: uyari tablosu: SELECT * FROM uyari ORDER BY id LIMIT 10;](ekran_goruntuleri/06.png)
+
+*Ekran görüntüsü 6:* `uyari` tablosu: `SELECT * FROM uyari ORDER BY id LIMIT 10;`
 
 ## 4. Yönerge maddeleri
 
@@ -132,7 +151,8 @@ CREATE TABLE kullanici (
     ad_soyad   VARCHAR(100) NOT NULL,
     email      VARCHAR(100) NOT NULL UNIQUE,
     sifre_hash TEXT         NOT NULL,
-    rol        VARCHAR(10)  NOT NULL CHECK (rol IN ('ev_sahibi', 'kiraci'))
+    rol        VARCHAR(10)  NOT NULL CHECK (rol IN ('ev_sahibi', 'kiraci')),
+    UNIQUE (id, rol)  -- daire ve sozlesme tablolarındaki rol denetimi (foreign key) için
 );
 ```
 
@@ -142,7 +162,8 @@ CREATE TABLE bina (
     ad         VARCHAR(100) NOT NULL,
     ilce       VARCHAR(50)  NOT NULL,
     adres      VARCHAR(200) NOT NULL,
-    kat_sayisi INTEGER      NOT NULL CHECK (kat_sayisi > 0)
+    kat_sayisi INTEGER      NOT NULL CHECK (kat_sayisi > 0),
+    CONSTRAINT bina_tekrar_yok UNIQUE (ad, ilce, adres)  -- aynı bina iki kez eklenemez
 );
 ```
 
@@ -150,12 +171,15 @@ CREATE TABLE bina (
 CREATE TABLE daire (
     id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     bina_id     INTEGER       NOT NULL REFERENCES bina(id),
-    sahip_id    INTEGER       NOT NULL REFERENCES kullanici(id),
+    sahip_id    INTEGER       NOT NULL,
     daire_no    VARCHAR(10)   NOT NULL,
     oda_tipi    VARCHAR(10)   NOT NULL,
     metrekare   INTEGER       NOT NULL CHECK (metrekare > 0),
     kira_bedeli NUMERIC(10,2) NOT NULL CHECK (kira_bedeli > 0),  -- Madde 3: sayı kısıtı
-    UNIQUE (bina_id, daire_no)
+    sahip_rol   VARCHAR(10)   GENERATED ALWAYS AS ('ev_sahibi') STORED,
+    UNIQUE (bina_id, daire_no),
+    -- Madde 13: dairenin sahibi yalnızca rolü ev_sahibi olan bir kullanıcı olabilir
+    FOREIGN KEY (sahip_id, sahip_rol) REFERENCES kullanici(id, rol)
 );
 ```
 
@@ -163,11 +187,14 @@ CREATE TABLE daire (
 CREATE TABLE sozlesme (
     sozlesme_no INTEGER       PRIMARY KEY DEFAULT nextval('sozlesme_no_seq'),
     daire_id    INTEGER       NOT NULL REFERENCES daire(id) ON DELETE RESTRICT,  -- Madde 3: silme kısıtı
-    kiraci_id   INTEGER       NOT NULL REFERENCES kullanici(id),
+    kiraci_id   INTEGER       NOT NULL,
     baslangic   DATE          NOT NULL,
     bitis       DATE          NOT NULL,
     aylik_kira  NUMERIC(10,2) NOT NULL CHECK (aylik_kira > 0),
+    kiraci_rol  VARCHAR(10)   GENERATED ALWAYS AS ('kiraci') STORED,
     CHECK (bitis > baslangic),
+    -- Madde 13: sözleşmenin kiracısı yalnızca rolü kiraci olan bir kullanıcı olabilir
+    FOREIGN KEY (kiraci_id, kiraci_rol) REFERENCES kullanici(id, rol),
     -- Aynı dairenin tarihleri çakışan iki sözleşmesi olamaz (iki kiracı aynı anda denese bile)
     CONSTRAINT sozlesme_cakisma_yok
         EXCLUDE USING gist (daire_id WITH =, daterange(baslangic, bitis, '[]') WITH &&)
@@ -224,7 +251,7 @@ UPDATE daire SET kira_bedeli = 0 WHERE id = 1;
 
 ```text
 ERROR:  new row for relation "daire" violates check constraint "daire_kira_bedeli_check"
-AYRINTI:  Failing row contains (1, 1, 1, 5, 2+1, 95, 0.00).
+AYRINTI:  Failing row contains (1, 1, 1, 5, 2+1, 95, 0.00, ev_sahibi).
 ```
 
 Arayüz bu hatayı yakalar ve kullanıcıya anlaşılır bir mesaj gösterir.
@@ -232,7 +259,7 @@ Arayüz bu hatayı yakalar ve kullanıcıya anlaşılır bir mesaj gösterir.
 **Çakışma kısıtı:** Aynı dairenin tarihleri çakışan iki sözleşmesi olamaz. Arayüzdeki sorgu dairenin boş olduğunu zaten denetler. Bu kısıt, iki kiracı aynı daireyi aynı anda kiralamaya çalıştığında da kuralı veritabanında garanti eder.
 
 ```sql
--- sozlesme tablosu, schema.sql:56
+-- sozlesme tablosu, schema.sql:64
 CONSTRAINT sozlesme_cakisma_yok
     EXCLUDE USING gist (daire_id WITH =, daterange(baslangic, bitis, '[]') WITH &&)
 ```
@@ -245,28 +272,41 @@ UPDATE sozlesme SET daire_id = 1 WHERE sozlesme_no = 1002;
 
 ```text
 ERROR:  conflicting key value violates exclusion constraint "sozlesme_cakisma_yok"
-AYRINTI:  Key (daire_id, daterange(baslangic, bitis, '[]'::text))=(1, [2026-07-09,2027-07-10)) conflicts with existing key (daire_id, daterange(baslangic, bitis, '[]'::text))=(1, [2026-04-14,2027-04-15)).
+AYRINTI:  Key (daire_id, daterange(baslangic, bitis, '[]'::text))=(1, [2026-07-14,2027-07-15)) conflicts with existing key (daire_id, daterange(baslangic, bitis, '[]'::text))=(1, [2026-04-19,2027-04-20)).
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 7]** Dairelerim ekranı, Daire sil: sözleşmesi olan daire silinmeye çalışılınca çıkan mesaj.
+![Ekran görüntüsü 7: Dairelerim ekranı, Daire sil: sözleşmesi olan daire silinmeye çalışılınca çıkan mesaj.](ekran_goruntuleri/07.png)
+
+*Ekran görüntüsü 7:* Dairelerim ekranı, Daire sil: sözleşmesi olan daire silinmeye çalışılınca çıkan mesaj.
 
 ### Madde 4: Arayüzden insert, update ve delete
 
 **Ekran:** Ev sahibi, Dairelerim. Her sorguda `sahip_id` oturumdan geldiği için ev sahibi yalnızca kendi dairelerini değiştirebilir.
 
 ```sql
--- Daire ekle (app.py:313)
+-- Daire ekle (app.py:318)
 INSERT INTO daire (bina_id, sahip_id, daire_no, oda_tipi, metrekare, kira_bedeli)
 VALUES (%s, %s, %s, %s, %s, %s)
 
--- Kira güncelle (app.py:262)
+-- Yeni bina ile daire ekle (app.py:306)
+WITH yeni_bina AS (
+    INSERT INTO bina (ad, ilce, adres, kat_sayisi)
+    VALUES (%s, %s, %s, %s)
+    RETURNING id
+)
+INSERT INTO daire (bina_id, sahip_id, daire_no, oda_tipi, metrekare, kira_bedeli)
+SELECT id, %s, %s, %s, %s, %s FROM yeni_bina
+
+-- Kira güncelle (app.py:266)
 UPDATE daire SET kira_bedeli = %s WHERE id = %s AND sahip_id = %s
 
--- Daire sil (app.py:270)
+-- Daire sil (app.py:274)
 DELETE FROM daire WHERE id = %s AND sahip_id = %s
 ```
 
-Ev sahibi 1 ile örnek çalıştırma:
+Formda "Yeni bina" seçilirse bina ve daire tek sorguda eklenir. Biri hata verirse ikisi de eklenmez.
+
+Ev sahibi 1 ile kayıtlı binaya daire ekleme, kira güncelleme ve daire silme örneği:
 
 ```text
 INSERT 0 1
@@ -274,16 +314,20 @@ UPDATE 1
 DELETE 1
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 8]** Dairelerim ekranı: daire kartları ve Daire ekle formu.
+![Ekran görüntüsü 8: Dairelerim ekranı: daire kartları ve Daire ekle formu.](ekran_goruntuleri/08.png)
 
-> **[EKRAN GÖRÜNTÜSÜ 9]** Dairelerim ekranı: kira güncellendikten sonraki bilgi mesajı.
+*Ekran görüntüsü 8:* Dairelerim ekranı: daire kartları ve Daire ekle formu.
+
+![Ekran görüntüsü 9: Dairelerim ekranı: kira güncellendikten sonraki bilgi mesajı.](ekran_goruntuleri/09.png)
+
+*Ekran görüntüsü 9:* Dairelerim ekranı: kira güncellendikten sonraki bilgi mesajı.
 
 ### Madde 5: Girilen değere göre listeleyen sorgu
 
 **Ekran:** Ev sahibi, Kiracı ödeme geçmişi. Yazılan kiracı adına göre ödeme planını listeler. Türkçe collation (`tr-x-icu`) sayesinde "ışık" yazıldığında "Işık" da bulunur.
 
 ```sql
--- app.py:339
+-- app.py:343
 SELECT k.ad_soyad AS kiraci, b.ad AS bina, d.daire_no,
        o.son_odeme_tarihi, o.odeme_tarihi, o.tutar
 FROM odeme o
@@ -301,16 +345,18 @@ ORDER BY k.ad_soyad, o.son_odeme_tarihi
 ```text
    kiraci    |       bina       | daire_no | son_odeme_tarihi | odeme_tarihi |  tutar
 -------------+------------------+----------+------------------+--------------+----------
- Zeynep Işık | Yıldız Konutları | 12       | 2026-07-09       | 2026-07-08   | 60000.00
- Zeynep Işık | Yıldız Konutları | 12       | 2026-08-09       | 2026-08-07   | 60000.00
- Zeynep Işık | Yıldız Konutları | 12       | 2026-09-09       | 2026-09-14   | 60000.00
- Zeynep Işık | Yıldız Konutları | 12       | 2026-10-09       | 2026-10-08   | 60000.00
- Zeynep Işık | Yıldız Konutları | 12       | 2026-11-09       |              | 60000.00
- Zeynep Işık | Yıldız Konutları | 12       | 2026-12-09       |              | 60000.00
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-07-14       | 2026-07-13   | 60000.00
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-08-14       | 2026-08-12   | 60000.00
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-09-14       | 2026-09-19   | 60000.00
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-10-14       | 2026-10-13   | 60000.00
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-11-14       |              | 60000.00
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-12-14       |              | 60000.00
 (6 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 10]** Kiracı ödeme geçmişi ekranı: kutuya "ışık" yazılmış hali.
+![Ekran görüntüsü 10: Kiracı ödeme geçmişi ekranı: kutuya 'ışık' yazılmış hali.](ekran_goruntuleri/10.png)
+
+*Ekran görüntüsü 10:* Kiracı ödeme geçmişi ekranı: kutuya "ışık" yazılmış hali.
 
 ### Madde 6: View
 
@@ -341,7 +387,7 @@ WHERE s.bitis >= CURRENT_DATE;
 Arayüzden çağrılan sorgu:
 
 ```sql
--- app.py:322
+-- app.py:326
 SELECT sozlesme_no, kiraci, bina, ilce, daire_no, baslangic, bitis, aylik_kira, kalan_gun
 FROM v_aktif_sozlesmeler
 WHERE sahip_id = %s
@@ -351,25 +397,27 @@ ORDER BY kalan_gun
 ```text
  sozlesme_no |    kiraci    |       bina        |   ilce   | daire_no | baslangic  |   bitis    | aylik_kira | kalan_gun
 -------------+--------------+-------------------+----------+----------+------------+------------+------------+-----------
-        1003 | İsmail Şahin | Çamlıca Evleri    | Üsküdar  | 3        | 2026-02-19 | 2027-02-19 |   31000.00 |        57
-        1001 | Mehmet Kaya  | Moda Palas        | Kadıköy  | 5        | 2026-04-14 | 2027-04-14 |   42000.00 |       111
-        1002 | Zeynep Işık  | Yıldız Konutları  | Beşiktaş | 12       | 2026-07-09 | 2027-07-09 |   60000.00 |       197
-        1004 | Elif Çelik   | Bağlarbaşı Sitesi | Maltepe  | 18       | 2025-10-16 | 2027-10-16 |   17500.00 |       296
+        1003 | İsmail Şahin | Çamlıca Evleri    | Üsküdar  | 3        | 2026-02-23 | 2027-02-23 |   31000.00 |        56
+        1001 | Mehmet Kaya  | Moda Palas        | Kadıköy  | 5        | 2026-04-19 | 2027-04-19 |   42000.00 |       111
+        1002 | Zeynep Işık  | Yıldız Konutları  | Beşiktaş | 12       | 2026-07-14 | 2027-07-14 |   60000.00 |       197
+        1004 | Elif Çelik   | Bağlarbaşı Sitesi | Maltepe  | 18       | 2025-10-21 | 2027-10-21 |   17500.00 |       296
 (4 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 11]** Aktif sözleşmeler ekranı.
+![Ekran görüntüsü 11: Aktif sözleşmeler ekranı.](ekran_goruntuleri/11.png)
+
+*Ekran görüntüsü 11:* Aktif sözleşmeler ekranı.
 
 ### Madde 7: Index
 
 **Ekran:** Kiracı, Daire ara. Daireler fiyat aralığına göre arandığı için `kira_bedeli` sütununa index oluşturuldu. Arama `daire_ara` fonksiyonu üzerinden çalışır (kodu Madde 11'de).
 
 ```sql
--- schema.sql:79
+-- schema.sql:87
 CREATE INDEX idx_daire_kira_bedeli ON daire (kira_bedeli);
 ```
 
-Ekranın çağırdığı fonksiyonun sorgu planı. `Index Scan on idx_daire_kira_bedeli` satırı index'in kullanıldığını gösterir:
+Ekranın çağırdığı fonksiyonun sorgu planı. `Bitmap Index Scan on idx_daire_kira_bedeli` satırı index'in kullanıldığını gösterir:
 
 ```sql
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
@@ -387,8 +435,8 @@ SELECT * FROM daire_ara(NULL, 20000, 25000);
                Hash Cond: (d.bina_id = b.id)
                ->  Bitmap Heap Scan on daire d (actual rows=356.00 loops=1)
                      Recheck Cond: ((kira_bedeli >= '20000'::numeric) AND (kira_bedeli <= '25000'::numeric))
-                     Heap Blocks: exact=16
-                     ->  Bitmap Index Scan on idx_daire_kira_bedeli (actual rows=357.00 loops=1)
+                     Heap Blocks: exact=19
+                     ->  Bitmap Index Scan on idx_daire_kira_bedeli (actual rows=356.00 loops=1)
                            Index Cond: ((kira_bedeli >= '20000'::numeric) AND (kira_bedeli <= '25000'::numeric))
                            Index Searches: 1
                ->  Hash (actual rows=106.00 loops=1)
@@ -401,17 +449,19 @@ SELECT * FROM daire_ara(NULL, 20000, 25000);
 (19 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 12]** Daire ara ekranı: 20.000 ile 25.000 ₺ arası arama sonucu.
+![Ekran görüntüsü 12: Daire ara ekranı: 20.000 ile 25.000 ₺ arası arama sonucu.](ekran_goruntuleri/12.png)
+
+*Ekran görüntüsü 12:* Daire ara ekranı: 20.000 ile 25.000 ₺ arası arama sonucu.
 
 ### Madde 8: Sequence
 
 **Ekran:** Kiracı, Boş daireler ve sözleşme. Sözleşme numarası 1001'den başlar ve insert sırasında otomatik atanır.
 
 ```sql
--- schema.sql:45
+-- schema.sql:50
 CREATE SEQUENCE sozlesme_no_seq START WITH 1001;
 
--- sozlesme tablosu, schema.sql:48
+-- sozlesme tablosu, schema.sql:53
 sozlesme_no INTEGER       PRIMARY KEY DEFAULT nextval('sozlesme_no_seq'),
 ```
 
@@ -422,7 +472,7 @@ Arayüzdeki insert sorgusunda `sozlesme_no` yazılmaz, değeri sequence verir (s
 **Ekran:** Kiracı, Boş daireler ve sözleşme. Tüm dairelerden aktif sözleşmesi olanlar çıkarılır, kalanlar boş dairelerdir.
 
 ```sql
--- app.py:437
+-- app.py:441
 SELECT d.id, b.ad AS bina, d.daire_no, d.oda_tipi, d.metrekare, d.kira_bedeli
 FROM (SELECT id FROM daire
       EXCEPT
@@ -446,14 +496,16 @@ Kadıköy için ilk 5 satır:
 (5 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 13]** Boş daireler ve sözleşme ekranı.
+![Ekran görüntüsü 13: Boş daireler ve sözleşme ekranı.](ekran_goruntuleri/13.png)
+
+*Ekran görüntüsü 13:* Boş daireler ve sözleşme ekranı.
 
 ### Madde 10: Aggregate fonksiyon ve HAVING
 
 **Ekran:** Kiracı, İlçe kira analizi. Ortalama kirası girilen tutarı aşan ilçeleri listeler.
 
 ```sql
--- app.py:540
+-- app.py:543
 SELECT b.ilce, COUNT(*) AS daire_sayisi, ROUND(AVG(d.kira_bedeli), 2) AS ortalama_kira
 FROM daire d
 JOIN bina b ON b.id = d.bina_id
@@ -478,7 +530,9 @@ ORDER BY ortalama_kira DESC
 (8 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 14]** İlçe kira analizi ekranı.
+![Ekran görüntüsü 14: İlçe kira analizi ekranı.](ekran_goruntuleri/14.png)
+
+*Ekran görüntüsü 14:* İlçe kira analizi ekranı.
 
 ### Madde 11: Üç SQL fonksiyonu
 
@@ -506,7 +560,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 ```
 
-Arayüzdeki çağrı: `SELECT * FROM daire_ara(%s, %s, %s)` (app.py:416)
+Arayüzdeki çağrı: `SELECT * FROM daire_ara(%s, %s, %s)` (app.py:420)
 
 ```sql
 SELECT * FROM daire_ara('Kadıköy', 44000, 44500) LIMIT 5;
@@ -544,7 +598,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 ```
 
-Arayüzdeki çağrı: `SELECT * FROM ev_sahibi_gelir(%s, %s, %s)` (app.py:368)
+Arayüzdeki çağrı: `SELECT * FROM ev_sahibi_gelir(%s, %s, %s)` (app.py:372)
 
 ```sql
 SELECT * FROM ev_sahibi_gelir(1, CURRENT_DATE - 180, CURRENT_DATE);
@@ -560,7 +614,9 @@ SELECT * FROM ev_sahibi_gelir(1, CURRENT_DATE - 180, CURRENT_DATE);
 (4 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 15]** Gelir ekranı.
+![Ekran görüntüsü 15: Gelir ekranı.](ekran_goruntuleri/15.png)
+
+*Ekran görüntüsü 15:* Gelir ekranı.
 
 #### 11c) `gecikenleri_uyar`
 
@@ -616,7 +672,7 @@ END;
 $$;
 ```
 
-Arayüzdeki çağrı: `SELECT * FROM gecikenleri_uyar(%s, %s)` (app.py:393)
+Arayüzdeki çağrı: `SELECT * FROM gecikenleri_uyar(%s, %s)` (app.py:397)
 
 ```sql
 SELECT * FROM gecikenleri_uyar(1, 1);
@@ -625,14 +681,16 @@ SELECT * FROM gecikenleri_uyar(1, 1);
 ```text
    kiraci    |       bina       | daire_no | son_tarih  |   kira   | geciken_gun |           uyari_mesaji
 -------------+------------------+----------+------------+----------+-------------+-----------------------------------
- Zeynep Işık | Yıldız Konutları | 12       | 2026-11-09 | 60000.00 |          45 | Kira ödemesi 45 gündür gecikiyor.
- Mehmet Kaya | Moda Palas       | 5        | 2026-11-14 | 42000.00 |          40 | Kira ödemesi 40 gündür gecikiyor.
- Zeynep Işık | Yıldız Konutları | 12       | 2026-12-09 | 60000.00 |          15 | Kira ödemesi 15 gündür gecikiyor.
- Mehmet Kaya | Moda Palas       | 5        | 2026-12-14 | 42000.00 |          10 | Kira ödemesi 10 gündür gecikiyor.
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-11-14 | 60000.00 |          45 | Kira ödemesi 45 gündür gecikiyor.
+ Mehmet Kaya | Moda Palas       | 5        | 2026-11-19 | 42000.00 |          40 | Kira ödemesi 40 gündür gecikiyor.
+ Zeynep Işık | Yıldız Konutları | 12       | 2026-12-14 | 60000.00 |          15 | Kira ödemesi 15 gündür gecikiyor.
+ Mehmet Kaya | Moda Palas       | 5        | 2026-12-19 | 42000.00 |          10 | Kira ödemesi 10 gündür gecikiyor.
 (4 satır)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 16]** Geciken ödemeler ekranı: "Listele ve uyarı üret" sonrası.
+![Ekran görüntüsü 16: Geciken ödemeler ekranı: 'Listele ve uyarı üret' sonrası.](ekran_goruntuleri/16.png)
+
+*Ekran görüntüsü 16:* Geciken ödemeler ekranı: "Listele ve uyarı üret" sonrası.
 
 ### Madde 12: İki trigger ve bilgilendirme mesajı
 
@@ -673,7 +731,7 @@ FOR EACH ROW EXECUTE FUNCTION trg_odeme_plani_olustur();
 Trigger'ı çalıştıran arayüz sorgusu:
 
 ```sql
--- app.py:474
+-- app.py:478
 INSERT INTO sozlesme (daire_id, kiraci_id, baslangic, bitis, aylik_kira)
 SELECT d.id, %(kiraci_id)s, %(baslangic)s::date,
        (%(baslangic)s::date + %(sure_ay)s * INTERVAL '1 month')::date, d.kira_bedeli
@@ -691,11 +749,13 @@ NOTICE:  Trigger çalıştı: 1013 numaralı sözleşme için 12 aylık ödeme p
 INSERT 0 1
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 17]** Sözleşme yapıldıktan sonra sağ altta çıkan trigger mesajı.
+![Ekran görüntüsü 17: Sözleşme yapıldıktan sonra sağ altta çıkan trigger mesajı.](ekran_goruntuleri/17.png)
+
+*Ekran görüntüsü 17:* Sözleşme yapıldıktan sonra sağ altta çıkan trigger mesajı.
 
 #### 12b) Gecikme kontrolü
 
-**Ekran:** Kiracı, Ödemelerim. Ödeme son tarihten sonra yapıldıysa `uyari` tablosuna kayıt ekler veya günceller, zamanında yapıldıysa bunu bildirir.
+**Ekran:** Kiracı, Ödemelerim. Ödeme son tarihten sonra yapıldıysa `uyari` tablosuna kayıt ekler veya günceller, zamanında yapıldıysa bunu bildirir. Ödeme tarihini kiracı seçmez, veritabanı o günün tarihini (`CURRENT_DATE`) yazar; böylece geç ödeme eski bir tarihle gizlenemez.
 
 ```sql
 -- objects.sql:138
@@ -731,15 +791,14 @@ EXECUTE FUNCTION trg_odeme_gecikme_kontrol();
 Trigger'ı çalıştıran arayüz sorgusu:
 
 ```sql
--- app.py:522
+-- app.py:526
 UPDATE odeme o
-SET odeme_tarihi = %(tarih)s
+SET odeme_tarihi = CURRENT_DATE
 FROM sozlesme s
 WHERE s.sozlesme_no = o.sozlesme_no
   AND o.id = %(odeme_id)s
   AND s.kiraci_id = %(kiraci_id)s
   AND o.odeme_tarihi IS NULL
-  AND %(tarih)s <= CURRENT_DATE
 ```
 
 Örnek çalıştırma çıktısı:
@@ -749,7 +808,9 @@ NOTICE:  Trigger çalıştı: ödeme 40 gün geç yapıldı, uyarı kaydedildi.
 UPDATE 1
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 18]** Ödemelerim ekranı: gecikmiş kira ödendikten sonraki trigger mesajı.
+![Ekran görüntüsü 18: Ödemelerim ekranı: gecikmiş kira ödendikten sonraki trigger mesajı.](ekran_goruntuleri/18.png)
+
+*Ekran görüntüsü 18:* Ödemelerim ekranı: gecikmiş kira ödendikten sonraki trigger mesajı.
 
 **NOTICE mesajının yakalanması** (`db.py`)
 
@@ -771,6 +832,27 @@ def calistir(sql, parametreler=()):
 ### Madde 13: İki rol ve yetki
 
 Rol, `kullanici` tablosundaki `rol` kolonunda tutulur ve `CHECK` ile iki değere sınırlanır.
+
+Rol, foreign key ile de denetlenir: dairenin sahibi yalnızca bir ev sahibi, sözleşmenin kiracısı yalnızca bir kiracı olabilir. `sahip_rol` ve `kiraci_rol` kolonlarının değeri sabittir, veritabanı kendisi yazar.
+
+```sql
+-- daire tablosu, schema.sql:46
+FOREIGN KEY (sahip_id, sahip_rol) REFERENCES kullanici(id, rol)
+
+-- sozlesme tablosu, schema.sql:62
+FOREIGN KEY (kiraci_id, kiraci_rol) REFERENCES kullanici(id, rol),
+```
+
+5 numaralı kullanıcı kiracıdır. Bir dairenin sahibi yapılmak istenirse:
+
+```sql
+UPDATE daire SET sahip_id = 5 WHERE id = 1;
+```
+
+```text
+ERROR:  insert or update on table "daire" violates foreign key constraint "daire_sahip_id_sahip_rol_fkey"
+AYRINTI:  Key (sahip_id, sahip_rol)=(5, ev_sahibi) is not present in table "kullanici".
+```
 
 | Rol | Ekranlar | Yetki |
 |---|---|---|
@@ -801,8 +883,14 @@ FROM kullanici
 WHERE email = %s AND sifre_hash = crypt(%s, sifre_hash)
 ```
 
-> **[EKRAN GÖRÜNTÜSÜ 19]** Giriş ekranı.
+![Ekran görüntüsü 19: Giriş ekranı.](ekran_goruntuleri/19.png)
 
-> **[EKRAN GÖRÜNTÜSÜ 20]** Ev sahibi menüsü.
+*Ekran görüntüsü 19:* Giriş ekranı.
 
-> **[EKRAN GÖRÜNTÜSÜ 21]** Kiracı menüsü.
+![Ekran görüntüsü 20: Ev sahibi menüsü.](ekran_goruntuleri/20.png)
+
+*Ekran görüntüsü 20:* Ev sahibi menüsü.
+
+![Ekran görüntüsü 21: Kiracı menüsü.](ekran_goruntuleri/21.png)
+
+*Ekran görüntüsü 21:* Kiracı menüsü.
